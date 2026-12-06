@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "Chess Pro Overlay & Hub",
+  "version": "2.1.0",
+  "description": "Real-time on-board move arrows, Eval Bar, and full local Game Review, Bots, Puzzles & Insights Hub for Lichess.org and Chess.com.",
+  "permissions": [
+    "offscreen",
+    "storage",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "*://*.chess.com/*",
+    "https://api.chess.com/*",
+    "*://*.lichess.org/*",
+    "https://lichess.org/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.chess.com/*",
+        "*://*.lichess.org/*"
+      ],
+      "js": [
+        "shared/chessLogic.js",
+        "shared/boardUi.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Chess Pro Overlay & Hub"
+  }
+}

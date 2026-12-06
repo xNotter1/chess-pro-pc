@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <title>Chess Pro Overlay</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 300px;
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #1a1917;
+      color: #f4f4f5;
+      user-select: none;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid #2d2b28;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: -0.2px;
+      color: #ffffff;
+    }
+    .brand-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: linear-gradient(135deg, #81b64c, #588c2c);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+    }
+    .section-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: #8b8987;
+      margin: 10px 0 6px;
+    }
+    .card {
+      background: #24221f;
+      border: 1px solid #312e2b;
+      border-radius: 10px;
+      padding: 4px 12px;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 0;
+      font-size: 13px;
+      border-bottom: 1px solid #2d2b28;
+    }
+    .row:last-child { border-bottom: none; }
+    .label {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-weight: 500;
+    }
+    .swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      box-shadow: 0 0 6px rgba(0,0,0,0.4);
+    }
+    /* Modern iOS/Chess.com Toggle Switch */
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 36px;
+      height: 20px;
+    }
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      inset: 0;
+      background-color: #3a3733;
+      border-radius: 20px;
+      transition: 0.18s;
+    }
+    .slider::before {
+      position: absolute;
+      content: "";
+      height: 14px;
+      width: 14px;
+      left: 3px;
+      bottom: 3px;
+      background-color: #ffffff;
+      border-radius: 50%;
+      transition: 0.18s;
+    }
+    .switch input:checked + .slider {
+      background-color: #81b64c;
+    }
+    .switch input:checked + .slider::before {
+      transform: translateX(16px);
+    }
+    select {
+      background: #1a1917;
+      color: #f4f4f5;
+      border: 1px solid #3a3733;
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 12px;
+      font-weight: 600;
+      outline: none;
+      cursor: pointer;
+    }
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 14px;
+    }
+    .btn {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      border: none;
+      transition: filter 0.15s, transform 0.1s;
+    }
+    .btn:hover { filter: brightness(1.07); }
+    .btn:active { transform: scale(0.99); }
+    .btn-primary {
+      background: linear-gradient(135deg, #81b64c, #5d9930);
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(129, 182, 76, 0.25);
+    }
+    .btn-secondary {
+      background: #2b2926;
+      color: #e4e4e7;
+      border: 1px solid #3d3a36;
+    }
+    .footer-hint {
+      margin-top: 10px;
+      text-align: center;
+      font-size: 11px;
+      color: #8b8987;
+    }
+    kbd {
+      background: #2b2926;
+      border: 1px solid #3f3c38;
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-size: 10px;
+      color: #e4e4e7;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">
+      <div class="brand-icon">♞</div>
+      <span>Chess Pro <small style="font-weight:600;font-size:11px;color:#81b64c;">v2.1</small></span>
+    </div>
+    <label class="switch" title="Canlı Asistanı Aç/Kapat">
+      <input type="checkbox" id="enabled" checked>
+      <span class="slider"></span>
+    </label>
+  </div>
+
+  <div class="section-title">Tahta Üstü Oklar</div>
+  <div class="card">
+    <div class="row">
+      <span class="label"><span class="swatch" style="background:#06b6d4"></span>Parlak Hamle (!!)</span>
+      <label class="switch"><input type="checkbox" id="showBrilliant" checked><span class="slider"></span></label>
+    </div>
+    <div class="row">
+      <span class="label"><span class="swatch" style="background:#22c55e"></span>En İyi Hamle</span>
+      <label class="switch"><input type="checkbox" id="showBest" checked><span class="slider"></span></label>
+    </div>
+    <div class="row">
+      <span class="label"><span class="swatch" style="background:#f59e0b"></span>Orta Seçenek</span>
+      <label class="switch"><input type="checkbox" id="showMedium" checked><span class="slider"></span></label>
+    </div>
+    <div class="row">
+      <span class="label"><span class="swatch" style="background:#ef4444"></span>Hatalı Hamle</span>
+      <label class="switch"><input type="checkbox" id="showBad" checked><span class="slider"></span></label>
+    </div>
+    <div class="row">
+      <span class="label"><span class="swatch" style="background:#c084fc"></span>Rakip Tehdidi (Mor)</span>
+      <label class="switch"><input type="checkbox" id="showThreat" checked><span class="slider"></span></label>
+    </div>
+    <div class="row">
+      <span class="label"><span class="swatch" style="background:#f8fafc"></span>Rakip Cevabı</span>
+      <label class="switch"><input type="checkbox" id="showReply"><span class="slider"></span></label>
+    </div>
+  </div>
+
+  <div class="section-title">Görünüm ve Motor</div>
+  <div class="card">
+    <div class="row">
+      <span>Avantaj Çubuğu (Eval Bar)</span>
+      <label class="switch"><input type="checkbox" id="showEvalBar" checked><span class="slider"></span></label>
+    </div>
+    <div class="row">
+      <span>Reklamsız Chess.com</span>
+      <label class="switch"><input type="checkbox" id="adFree" checked><span class="slider"></span></label>
+    </div>
+    <div class="row">
+      <span>Motor Gücü</span>
+      <select id="eloLimit">
+        <option value="0" selected>Maksimum</option>
+        <option value="1400">1400 ELO</option>
+        <option value="1800">1800 ELO</option>
+        <option value="2200">2200 ELO</option>
+        <option value="2600">2600 ELO</option>
+      </select>
+    </div>
+    <div class="row">
+      <span>Analiz Derinliği</span>
+      <select id="movetimeMs">
+        <option value="250">Hızlı (0.25 sn)</option>
+        <option value="450" selected>Dengeli (0.45 sn)</option>
+        <option value="850">Derin (0.85 sn)</option>
+      </select>
+    </div>
+  </div>
+
+  <div id="liveStatusBox" style="margin-top:10px;padding:7px 10px;border-radius:8px;background:#24221f;border:1px solid #312e2b;font-size:11.5px;color:#a1a09d;">
+    Durum kontrol ediliyor...
+  </div>
+
+  <div class="actions">
+    <button id="forceRefreshBtn" class="btn btn-secondary">↻ Okları Şimdi Yenile (Alt+R)</button>
+    <button id="reviewActiveTabBtn" class="btn btn-primary">★ Açık Sekmedeki Oyunu İncele</button>
+    <button id="openHubBtn" class="btn btn-secondary">Chess Hub'ı Aç (Bot, Bulmaca, Ders)</button>
+  </div>
+
+  <div class="footer-hint">
+    Gizle/Göster: <kbd>Alt</kbd> + <kbd>A</kbd> &bull; Yenile: <kbd>Alt</kbd> + <kbd>R</kbd>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
