@@ -32,8 +32,10 @@ jobs:
             echo "unpacked=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Run unit tests
-        run: npm test
+      - name: Install dependencies & run unit tests
+        run: |
+          npm install --no-audit --no-fund
+          npm test
 
       - name: Commit unpacked PC source tree
         if: steps.unpack.outputs.unpacked == 'true'
