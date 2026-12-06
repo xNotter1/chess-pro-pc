@@ -1,0 +1,55 @@
+name: CI & Release
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Unpack initial source archive if present
+        id: unpack
+        run: |
+          if [ -f chess-pro-pc-v2.1.0.zip ]; then
+            cp chess-pro-pc-v2.1.0.zip /tmp/chess-pro-pc-v2.1.0.zip
+            unzip -o chess-pro-pc-v2.1.0.zip
+            git rm chess-pro-pc-v2.1.0.zip
+            echo "unpacked=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "unpacked=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Commit unpacked PC source tree
+        if: steps.unpack.outputs.unpacked == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md .gitignore package.json package-lock.json extension scripts tests
+          git commit -m "Publish Chess Pro Overlay & Hub v2.1.0 (PC)"
+          git push origin HEAD:main
+
+      - name: Create v2.1.0 Release with ZIP
+        if: steps.unpack.outputs.unpacked == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete v2.1.0 --yes || true
+          gh release create v2.1.0 /tmp/chess-pro-pc-v2.1.0.zip \
+            --title "Chess Pro PC v2.1.0" \
+            --notes "Chrome / Edge / Brave için Lichess.org & Chess.com ok eklentisi ve yerel Stockfish 19 Hub. ZIP'i indirip klasöre çıkarın ve chrome://extensions -> Paketsiz öğe yükle -> extension klasörünü seçin."
