@@ -23,11 +23,22 @@ jobs:
       - name: Unpack initial source archive if present
         id: unpack
         run: |
-          if [ -f chess-pro-pc-v2.1.0.zip ]; then
-            cp chess-pro-pc-v2.1.0.zip /tmp/chess-pro-pc-v2.1.0.zip
-            unzip -o chess-pro-pc-v2.1.0.zip
-            git rm chess-pro-pc-v2.1.0.zip
+          ZIP_FILE=""
+          RELEASE_TAG=""
+          if [ -f chess-pro-pc-v2.2.0.zip ]; then
+            ZIP_FILE="chess-pro-pc-v2.2.0.zip"
+            RELEASE_TAG="v2.2.0"
+          elif [ -f chess-pro-pc-v2.1.0.zip ]; then
+            ZIP_FILE="chess-pro-pc-v2.1.0.zip"
+            RELEASE_TAG="v2.1.0"
+          fi
+          if [ -n "$ZIP_FILE" ]; then
+            cp "$ZIP_FILE" "/tmp/$ZIP_FILE"
+            unzip -o "$ZIP_FILE"
+            git rm "$ZIP_FILE"
             echo "unpacked=true" >> "$GITHUB_OUTPUT"
+            echo "zip_file=$ZIP_FILE" >> "$GITHUB_OUTPUT"
+            echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
           else
             echo "unpacked=false" >> "$GITHUB_OUTPUT"
           fi
@@ -43,15 +54,17 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add README.md .gitignore package.json package-lock.json extension scripts tests
-          git commit -m "Publish Chess Pro Overlay & Hub v2.1.0 (PC)"
+          git commit -m "Publish Chess Pro Overlay & Hub ${{ steps.unpack.outputs.release_tag }} (PC)"
           git push origin HEAD:main
 
-      - name: Create v2.1.0 Release with ZIP
+      - name: Create Release with ZIP
         if: steps.unpack.outputs.unpacked == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete v2.1.0 --yes || true
-          gh release create v2.1.0 /tmp/chess-pro-pc-v2.1.0.zip \
-            --title "Chess Pro PC v2.1.0" \
-            --notes "Chrome / Edge / Brave için Lichess.org & Chess.com ok eklentisi ve yerel Stockfish 19 Hub. ZIP'i indirip klasöre çıkarın ve chrome://extensions -> Paketsiz öğe yükle -> extension klasörünü seçin."
+          TAG="${{ steps.unpack.outputs.release_tag }}"
+          ZIP="${{ steps.unpack.outputs.zip_file }}"
+          gh release delete "$TAG" --yes || true
+          gh release create "$TAG" "/tmp/$ZIP" \
+            --title "Chess Pro PC $TAG" \
+            --notes "Chrome / Edge / Brave için Lichess.org & Chess.com gradyan ok eklentisi, Açılış/PV/Syzygy şeridi, Hata Antrenörü ve yerel Stockfish 19 Hub. ZIP'i indirip klasöre çıkarın ve chrome://extensions -> Paketsiz öğe yükle -> extension klasörünü seçin."
