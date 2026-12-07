@@ -18,7 +18,10 @@ const {
   squareNameToSvgCenter,
   parseUciMove,
   parseStockfishInfoLine,
-  selectBestMediumBad
+  selectBestMediumBad,
+  findHangingPieces,
+  detectOpeningFromFen,
+  compareSemver
 } = require("../extension/shared/chessLogic.js");
 
 function makeStartingPieces() {
@@ -92,6 +95,7 @@ test("parseStockfishInfoLine parses cp and mate MultiPV lines", () => {
     mateIn: null,
     uci: "d2d4",
     replyUci: "d7d5",
+    pvMoves: ["d2d4", "d7d5"],
     isBound: false
   });
 
@@ -104,6 +108,7 @@ test("parseStockfishInfoLine parses cp and mate MultiPV lines", () => {
     mateIn: 3,
     uci: "h5f7",
     replyUci: null,
+    pvMoves: ["h5f7"],
     isBound: false
   });
 });
@@ -288,4 +293,38 @@ test("detectTurnFromLastMoveSquares detects normal, capture, castling, and empty
   assert.equal(detectTurnFromLastMoveSquares(["58", "18"], blackCastledPieces), "w");
 
   assert.equal(detectTurnFromLastMoveSquares([], afterE4), null);
+});
+
+test("parseStockfishInfoLine extracts pvMoves up to 6 moves", () => {
+  const info = parseStockfishInfoLine(
+    "info depth 14 multipv 1 score cp 38 pv e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4"
+  );
+  assert.ok(info);
+  assert.equal(info.uci, "e2e4");
+  assert.equal(info.replyUci, "e7e5");
+  assert.deepEqual(info.pvMoves, ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6"]);
+});
+
+test("findHangingPieces detects undefended and lower-attacker threatened pieces", () => {
+  // White queen on d4 undefended and attacked by black bishop on g7
+  const fen = "4k3/6b1/8/8/3Q4/8/8/4K3 w - - 0 1";
+  const hanging = findHangingPieces(fen);
+  assert.ok(hanging.some((h) => h.square === "d4" && h.piece === "q" && h.reason === "undefended"));
+
+  // White rook on e4 defended by pawn on d3, but attacked by black bishop on g6 (lower value)
+  const fen2 = "4k3/8/6b1/8/4R3/3P4/8/4K3 w - - 0 1";
+  const hanging2 = findHangingPieces(fen2);
+  assert.ok(hanging2.some((h) => h.square === "e4" && h.piece === "r" && h.reason === "lower-attacker"));
+});
+
+test("detectOpeningFromFen and compareSemver work accurately", () => {
+  assert.equal(
+    detectOpeningFromFen("r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3"),
+    "İtalyan Açılışı"
+  );
+  assert.equal(detectOpeningFromFen("8/8/8/8/8/8/8/4K2k w - - 0 1"), null);
+
+  assert.equal(compareSemver("2.2.0", "v2.3.0"), 1);
+  assert.equal(compareSemver("2.2.0", "2.2.0"), 0);
+  assert.equal(compareSemver("2.2.0", "v2.1.9"), -1);
 });

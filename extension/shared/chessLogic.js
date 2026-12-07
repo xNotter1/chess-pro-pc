@@ -453,8 +453,19 @@
 
   function parseStockfishInfoLine(line) {
     if (typeof line !== "string" || !line.startsWith("info ")) return null;
-    const pvMatch = /\bpv\s+([a-h][1-8][a-h][1-8][qrbn]?)(?:\s+([a-h][1-8][a-h][1-8][qrbn]?))?/.exec(line);
-    if (!pvMatch) return null;
+    const pvSection = /\bpv\s+([a-h1-8qrbn\s]+)$/i.exec(line.trim());
+    if (!pvSection) return null;
+
+    const pvMoves = [];
+    for (const tok of pvSection[1].trim().split(/\s+/)) {
+      if (/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(tok)) {
+        pvMoves.push(tok);
+        if (pvMoves.length >= 6) break;
+      } else {
+        break;
+      }
+    }
+    if (pvMoves.length === 0) return null;
 
     const depthMatch = /\bdepth\s+(\d+)/.exec(line);
     const multipvMatch = /\bmultipv\s+(\d+)/.exec(line);
@@ -467,8 +478,9 @@
       multipv: multipvMatch ? Number(multipvMatch[1]) : 1,
       scoreCp: cpMatch ? Number(cpMatch[1]) : null,
       mateIn: mateMatch ? Number(mateMatch[1]) : null,
-      uci: pvMatch[1],
-      replyUci: pvMatch[2] || null,
+      uci: pvMoves[0],
+      replyUci: pvMoves[1] || null,
+      pvMoves,
       isBound: /\b(upperbound|lowerbound)\b/.test(line)
     };
   }
@@ -785,6 +797,168 @@
     return null;
   }
 
+  const PIECE_SHORT_VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+
+  function minAttackerValueOnSquare(board, row, col, attackerColor) {
+    let minVal = Infinity;
+    const pawnDir = attackerColor === "w" ? 1 : -1;
+    const pawnChar = attackerColor === "w" ? "P" : "p";
+    for (const dc of [-1, 1]) {
+      const pr = row + pawnDir;
+      const pc = col + dc;
+      if (pr >= 0 && pr < 8 && pc >= 0 && pc < 8 && board[pr][pc] === pawnChar) {
+        return 1;
+      }
+    }
+
+    const knightChar = attackerColor === "w" ? "N" : "n";
+    for (const [dr, dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
+      const nr = row + dr, nc = col + dc;
+      if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && board[nr][nc] === knightChar) {
+        minVal = Math.min(minVal, 3);
+      }
+    }
+
+    const bishopChar = attackerColor === "w" ? "B" : "b";
+    const rookChar = attackerColor === "w" ? "R" : "r";
+    const queenChar = attackerColor === "w" ? "Q" : "q";
+    const kingChar = attackerColor === "w" ? "K" : "k";
+
+    for (const [dr, dc] of [[-1,-1],[-1,1],[1,-1],[1,1]]) {
+      let r = row + dr, c = col + dc, step = 1;
+      while (r >= 0 && r < 8 && c >= 0 && c < 8) {
+        const ch = board[r][c];
+        if (ch) {
+          if (ch === bishopChar) minVal = Math.min(minVal, 3);
+          else if (ch === queenChar) minVal = Math.min(minVal, 9);
+          else if (ch === kingChar && step === 1) minVal = Math.min(minVal, 100);
+          break;
+        }
+        r += dr; c += dc; step++;
+      }
+    }
+
+    for (const [dr, dc] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+      let r = row + dr, c = col + dc, step = 1;
+      while (r >= 0 && r < 8 && c >= 0 && c < 8) {
+        const ch = board[r][c];
+        if (ch) {
+          if (ch === rookChar) minVal = Math.min(minVal, 5);
+          else if (ch === queenChar) minVal = Math.min(minVal, 9);
+          else if (ch === kingChar && step === 1) minVal = Math.min(minVal, 100);
+          break;
+        }
+        r += dr; c += dc; step++;
+      }
+    }
+
+    return minVal;
+  }
+
+  /** Finds undefended or lower-attacker-threatened non-king pieces sorted by piece value desc. */
+  function findHangingPieces(fen) {
+    const parsed = parseFenToBoard(fen);
+    if (!parsed) return [];
+    const { board } = parsed;
+    const out = [];
+
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const ch = board[r][c];
+        if (!ch) continue;
+        const lower = ch.toLowerCase();
+        if (lower === "k") continue;
+        const val = PIECE_SHORT_VALUES[lower] || 0;
+        if (val <= 0) continue;
+
+        const ownColor = ch >= "A" && ch <= "Z" ? "w" : "b";
+        const enemyColor = ownColor === "w" ? "b" : "w";
+        const minEnemy = minAttackerValueOnSquare(board, r, c, enemyColor);
+        if (!Number.isFinite(minEnemy)) continue;
+
+        const sq = `${String.fromCharCode(97 + c)}${8 - r}`;
+        const defended = isSquareAttackedBy(board, r, c, ownColor);
+        if (!defended) {
+          out.push({ square: sq, color: ownColor, piece: lower, value: val, reason: "undefended" });
+        } else if (minEnemy < val) {
+          out.push({ square: sq, color: ownColor, piece: lower, value: val, reason: "lower-attacker" });
+        }
+      }
+    }
+
+    out.sort((a, b) => b.value - a.value);
+    return out;
+  }
+
+  const OPENING_BY_PLACEMENT = {
+    "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR": "Şah Piyonu Açılışı (1. e4)",
+    "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR": "Vezir Piyonu Açılışı (1. d4)",
+    "rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR": "İngiliz Açılışı (1. c4)",
+    "rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R": "Réti Açılışı (1. Af3)",
+    "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR": "Sicilya Savunması",
+    "rnbqkbnr/pppp1ppp/4p3/8/4P3/8/PPPP1PPP/RNBQKBNR": "Fransız Savunması",
+    "rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR": "Caro-Kann Savunması",
+    "rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR": "İskandinav Savunması",
+    "rnbqkbnr/ppp1pppp/3p4/8/4P3/8/PPPP1PPP/RNBQKBNR": "Pirc Savunması",
+    "rnbqkb1r/pppppppp/5n2/8/4P3/8/PPPP1PPP/RNBQKBNR": "Alekhine Savunması",
+    "rnbqkbnr/pppp1ppp/8/4p3/4PP2/8/PPPP2PP/RNBQKBNR": "Şah Gambiti",
+    "rnbqkbnr/pppp1ppp/8/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR": "Viyana Oyunu",
+    "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R": "İspanyol Açılışı (Ruy Lopez)",
+    "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R": "İtalyan Açılışı",
+    "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R": "İtalyan Açılışı — Giuoco Piano",
+    "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R": "İki At Savunması",
+    "r1bqkbnr/pppp1ppp/2n5/4p3/3PP3/5N2/PPP2PPP/RNBQKB1R": "İskoç Açılışı",
+    "rnbqkb1r/pppp1ppp/5n2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R": "Petrov Savunması",
+    "rnbqkbnr/ppp2ppp/3p4/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R": "Philidor Savunması",
+    "r1bqkb1r/pppp1ppp/2n2n2/4p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R": "Dört At Oyunu",
+    "r1bqkb1r/pppp1ppp/2n2n2/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R": "İspanyol — Berlin Savunması",
+    "rnbqkb1r/pp2pppp/3p1n2/2p5/3PP3/5N2/PPP2PPP/RNBQKB1R": "Sicilya — Açık Varyant",
+    "rnbqkb1r/1p2pppp/p2p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R": "Sicilya — Najdorf Varyantı",
+    "rnbqkb1r/pp2pp1p/3p1np1/8/3NP3/2N5/PPP2PPP/R1BQKB1R": "Sicilya — Dragon Varyantı",
+    "rnbqkbnr/pp1ppppp/8/2p5/4P3/2P5/PP1P1PPP/RNBQKBNR": "Sicilya — Alapin (2. c3)",
+    "rnbqkbnr/pppp1ppp/4p3/8/3PP3/8/PPP2PPP/RNBQKBNR": "Fransız — Klasik Merkez",
+    "rnbqkbnr/pp2pppp/2p5/3pP3/3P4/8/PPP2PPP/RNBQKBNR": "Caro-Kann — İlerleme Varyantı",
+    "rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR": "Vezir Gambiti",
+    "rnbqkbnr/ppp2ppp/4p3/3p4/2PP4/8/PP2PPPP/RNBQKBNR": "Vezir Gambiti — Reddedilmiş",
+    "rnbqkbnr/pp2pppp/2p5/3p4/2PP4/8/PP2PPPP/RNBQKBNR": "Slav Savunması",
+    "rnbqkbnr/ppp1pppp/8/3p4/3P1B2/8/PPP1PPPP/RN1QKBNR": "Londra Sistemi",
+    "rnbqkb1r/pppppppp/5n2/8/3P4/5N2/PPP1PPPP/RNBQKB1R": "Hint Savunması",
+    "rnbqkb1r/pppppp1p/5np1/8/2PP4/2N5/PP2PPPP/R1BQKBNR": "Şah Hint Savunması",
+    "rnbqk2r/pppp1ppp/4pn2/8/1bPP4/2N5/PP2PPPP/R1BQKBNR": "Nimzo-Hint Savunması",
+    "rnbqkb1r/pppp1ppp/4pn2/8/2PP4/6P1/PP2PP1P/RNBQKBNR": "Katalan Açılışı",
+    "rnbqkbnr/ppppp1pp/8/5p2/3P4/8/PPP1PPPP/RNBQKBNR": "Hollanda Savunması",
+    "rnbqkb1r/pppppppp/5n2/6B1/3P4/8/PPP1PPPP/RN1QKBNR": "Trompowsky Saldırısı"
+  };
+
+  /** Recognizes Turkish chess opening name from FEN board placement, or null. */
+  function detectOpeningFromFen(fen) {
+    if (typeof fen !== "string") return null;
+    const placement = fen.trim().split(/\s+/)[0];
+    if (!placement) return null;
+    return OPENING_BY_PLACEMENT[placement] || null;
+  }
+
+  /** Compares two semver strings (e.g. "2.2.0" vs "v2.3.0"); returns 1 if latest > current. */
+  function compareSemver(current, latest) {
+    const parse = (s) =>
+      String(s || "0")
+        .trim()
+        .replace(/^v/i, "")
+        .split("-")[0]
+        .split(".")
+        .map((n) => parseInt(n, 10) || 0);
+    const a = parse(current);
+    const b = parse(latest);
+    const len = Math.max(a.length, b.length, 3);
+    for (let i = 0; i < len; i++) {
+      const av = a[i] || 0;
+      const bv = b[i] || 0;
+      if (bv > av) return 1;
+      if (bv < av) return -1;
+    }
+    return 0;
+  }
+
   const api = {
     PIECE_CLASS_TO_FEN,
     LICHESS_ROLE_TO_CHAR,
@@ -812,7 +986,10 @@
     parseUciMove,
     parseStockfishInfoLine,
     normalizeScore,
-    selectBestMediumBad
+    selectBestMediumBad,
+    findHangingPieces,
+    detectOpeningFromFen,
+    compareSemver
   };
 
   if (typeof module !== "undefined" && module.exports) {

@@ -89,16 +89,40 @@
     return svg;
   }
 
-  // Seamless single-polygon arrow (no line+head neck overlap!)
+  let _arrowGradSeq = 0;
+
+  function makeSweptHeadPoints(tipX, tipY, ux, uy, px, py, headLen, headHalfW, notchDepth) {
+    const baseCenterX = tipX - ux * headLen;
+    const baseCenterY = tipY - uy * headLen;
+    const neckX = tipX - ux * Math.max(4, headLen - notchDepth);
+    const neckY = tipY - uy * Math.max(4, headLen - notchDepth);
+    const leftWingX = baseCenterX + px * headHalfW;
+    const leftWingY = baseCenterY + py * headHalfW;
+    const rightWingX = baseCenterX - px * headHalfW;
+    const rightWingY = baseCenterY - py * headHalfW;
+    return {
+      neckX,
+      neckY,
+      pointsStr: `${tipX.toFixed(1)},${tipY.toFixed(1)} ${leftWingX.toFixed(1)},${leftWingY.toFixed(1)} ${neckX.toFixed(1)},${neckY.toFixed(1)} ${rightWingX.toFixed(1)},${rightWingY.toFixed(1)}`
+    };
+  }
+
+  // Museum-grade gradient arrow with dark casing, curved Bezier knight turns & swept-back arrowhead
   function createSeamlessArrow(squareToCenterFn, fromSq, toSq, isFlipped, opts = {}) {
     const start = squareToCenterFn(fromSq, isFlipped);
     const end = squareToCenterFn(toSq, isFlipped);
     if (!start || !end) return null;
 
     const color = opts.color || "#22c55e";
-    const opacity = opts.opacity !== undefined ? opts.opacity : 0.88;
+    const colorEnd = opts.colorEnd || color;
+    const style = opts.style || "neon";
+    const opacity = opts.opacity !== undefined ? opts.opacity : 0.9;
     const width = opts.width || 18;
     const dashed = opts.dash || null;
+    const outlineColor = opts.outlineColor || "rgba(15, 23, 42, 0.62)";
+    const outlineWidth = opts.outlineWidth !== undefined ? opts.outlineWidth : (style === "minimal" ? 1.8 : 2.8);
+    const showHighlight = opts.highlight !== undefined ? opts.highlight : (style === "neon" || style === "cyber");
+    const showOriginDot = Boolean(opts.showOriginDot && !dashed);
 
     const dx = end.x - start.x;
     const dy = end.y - start.y;
@@ -112,13 +136,52 @@
       group.setAttribute("filter", opts.filter);
     }
 
+    // Per-arrow linear gradient (tail deeper -> tip bright)
+    const gradId = `cba-ag-${++_arrowGradSeq}`;
+    const defs = document.createElementNS(SVG_NS, "defs");
+    const grad = document.createElementNS(SVG_NS, "linearGradient");
+    grad.setAttribute("id", gradId);
+    grad.setAttribute("gradientUnits", "userSpaceOnUse");
+    grad.setAttribute("x1", start.x.toFixed(1));
+    grad.setAttribute("y1", start.y.toFixed(1));
+    grad.setAttribute("x2", end.x.toFixed(1));
+    grad.setAttribute("y2", end.y.toFixed(1));
+
+    const stop0 = document.createElementNS(SVG_NS, "stop");
+    stop0.setAttribute("offset", "0%");
+    stop0.setAttribute("stop-color", color);
+    stop0.setAttribute("stop-opacity", style === "minimal" ? "0.86" : "0.78");
+
+    const stop1 = document.createElementNS(SVG_NS, "stop");
+    stop1.setAttribute("offset", "100%");
+    stop1.setAttribute("stop-color", colorEnd);
+    stop1.setAttribute("stop-opacity", "1");
+
+    grad.appendChild(stop0);
+    grad.appendChild(stop1);
+    defs.appendChild(grad);
+    group.appendChild(defs);
+
+    const fillRef = `url(#${gradId})`;
+
+    if (showOriginDot) {
+      const originRing = document.createElementNS(SVG_NS, "circle");
+      originRing.setAttribute("cx", start.x.toFixed(1));
+      originRing.setAttribute("cy", start.y.toFixed(1));
+      originRing.setAttribute("r", (width * 0.62).toFixed(1));
+      originRing.setAttribute("fill", color);
+      originRing.setAttribute("fill-opacity", "0.26");
+      originRing.setAttribute("stroke", colorEnd);
+      originRing.setAttribute("stroke-width", "2.2");
+      group.appendChild(originRing);
+    }
+
     // Check if knight move (2x1 squares = 200x100 in 800x800 space) and not dashed
     const absDx = Math.round(Math.abs(dx));
     const absDy = Math.round(Math.abs(dy));
     const isKnight = !dashed && ((absDx === 100 && absDy === 200) || (absDx === 200 && absDy === 100));
 
     if (isKnight) {
-      // Draw L-shaped knight path: go along the 2-square axis first, then turn 90 deg toward target
       const corner = absDx === 200
         ? { x: end.x, y: start.y }
         : { x: start.x, y: end.y };
@@ -137,35 +200,63 @@
 
       const sX = start.x + u1x * 20;
       const sY = start.y + u1y * 20;
-      const tipX = end.x - u2x * 8;
-      const tipY = end.y - u2y * 8;
-      const headLen = width * 2.15;
-      const headW = width * 2.1;
-      const neckX = tipX - u2x * headLen;
-      const neckY = tipY - u2y * headLen;
-
-      const path = document.createElementNS(SVG_NS, "polyline");
-      path.setAttribute(
-        "points",
-        `${sX.toFixed(1)},${sY.toFixed(1)} ${corner.x.toFixed(1)},${corner.y.toFixed(1)} ${neckX.toFixed(1)},${neckY.toFixed(1)}`
-      );
-      path.setAttribute("fill", "none");
-      path.setAttribute("stroke", color);
-      path.setAttribute("stroke-width", String(width));
-      path.setAttribute("stroke-linecap", "butt");
-      path.setAttribute("stroke-linejoin", "round");
-
+      const tipX = end.x - u2x * 7;
+      const tipY = end.y - u2y * 7;
+      const headLen = width * 2.25;
+      const headHalfW = width * 1.15;
+      const notchDepth = width * 0.42;
       const p2x = -u2y;
       const p2y = u2x;
-      const head = document.createElementNS(SVG_NS, "polygon");
-      head.setAttribute(
-        "points",
-        `${tipX.toFixed(1)},${tipY.toFixed(1)} ${(neckX + p2x * headW / 2).toFixed(1)},${(neckY + p2y * headW / 2).toFixed(1)} ${(neckX - p2x * headW / 2).toFixed(1)},${(neckY - p2y * headW / 2).toFixed(1)}`
-      );
-      head.setAttribute("fill", color);
 
-      group.appendChild(path);
+      const { neckX, neckY, pointsStr } = makeSweptHeadPoints(
+        tipX, tipY, u2x, u2y, p2x, p2y, headLen, headHalfW, notchDepth
+      );
+
+      // Smooth curved quadratic Bezier bend at the knight corner
+      const curveR = Math.min(28, leg1Len * 0.35, Math.hypot(neckX - corner.x, neckY - corner.y) * 0.45);
+      const c1X = corner.x - u1x * curveR;
+      const c1Y = corner.y - u1y * curveR;
+      const c2X = corner.x + u2x * curveR;
+      const c2Y = corner.y + u2y * curveR;
+      const curveD = `M ${sX.toFixed(1)},${sY.toFixed(1)} L ${c1X.toFixed(1)},${c1Y.toFixed(1)} Q ${corner.x.toFixed(1)},${corner.y.toFixed(1)} ${c2X.toFixed(1)},${c2Y.toFixed(1)} L ${neckX.toFixed(1)},${neckY.toFixed(1)}`;
+
+      const casing = document.createElementNS(SVG_NS, "path");
+      casing.setAttribute("d", curveD);
+      casing.setAttribute("fill", "none");
+      casing.setAttribute("stroke", outlineColor);
+      casing.setAttribute("stroke-width", (width + outlineWidth * 1.8).toFixed(1));
+      casing.setAttribute("stroke-linecap", "round");
+      casing.setAttribute("stroke-linejoin", "round");
+
+      const shaft = document.createElementNS(SVG_NS, "path");
+      shaft.setAttribute("d", curveD);
+      shaft.setAttribute("fill", "none");
+      shaft.setAttribute("stroke", fillRef);
+      shaft.setAttribute("stroke-width", String(width));
+      shaft.setAttribute("stroke-linecap", "round");
+      shaft.setAttribute("stroke-linejoin", "round");
+
+      const head = document.createElementNS(SVG_NS, "polygon");
+      head.setAttribute("points", pointsStr);
+      head.setAttribute("fill", fillRef);
+      head.setAttribute("stroke", outlineColor);
+      head.setAttribute("stroke-width", outlineWidth.toFixed(1));
+      head.setAttribute("stroke-linejoin", "round");
+      head.setAttribute("paint-order", "stroke fill");
+
+      group.appendChild(casing);
+      group.appendChild(shaft);
       group.appendChild(head);
+
+      if (showHighlight) {
+        const hi = document.createElementNS(SVG_NS, "path");
+        hi.setAttribute("d", curveD);
+        hi.setAttribute("fill", "none");
+        hi.setAttribute("stroke", "rgba(255,255,255,0.28)");
+        hi.setAttribute("stroke-width", Math.max(1.5, width * 0.14).toFixed(1));
+        hi.setAttribute("stroke-linecap", "round");
+        group.appendChild(hi);
+      }
       return group;
     }
 
@@ -175,58 +266,116 @@
     const py = ux;
 
     const startTrim = 22;
-    const endTrim = 8;
-    const headLen = width * 2.2;
-    const headHalfW = width * 1.1;
-    const halfShaft = width / 2;
+    const endTrim = 7;
+    const headLen = width * 2.3;
+    const headHalfW = width * 1.18;
+    const notchDepth = width * 0.42;
 
     const sx = start.x + ux * startTrim;
     const sy = start.y + uy * startTrim;
     const tipX = end.x - ux * endTrim;
     const tipY = end.y - uy * endTrim;
-    const neckX = tipX - ux * headLen;
-    const neckY = tipY - uy * headLen;
 
     if (dashed) {
+      const { neckX, neckY, pointsStr } = makeSweptHeadPoints(
+        tipX, tipY, ux, uy, px, py, headLen, headHalfW, notchDepth
+      );
+
+      const halo = document.createElementNS(SVG_NS, "line");
+      halo.setAttribute("x1", sx.toFixed(1));
+      halo.setAttribute("y1", sy.toFixed(1));
+      halo.setAttribute("x2", neckX.toFixed(1));
+      halo.setAttribute("y2", neckY.toFixed(1));
+      halo.setAttribute("stroke", outlineColor);
+      halo.setAttribute("stroke-width", (width + outlineWidth * 1.5).toFixed(1));
+      halo.setAttribute("stroke-linecap", "round");
+      halo.setAttribute("stroke-dasharray", dashed);
+
       const line = document.createElementNS(SVG_NS, "line");
       line.setAttribute("x1", sx.toFixed(1));
       line.setAttribute("y1", sy.toFixed(1));
       line.setAttribute("x2", neckX.toFixed(1));
       line.setAttribute("y2", neckY.toFixed(1));
-      line.setAttribute("stroke", color);
+      line.setAttribute("stroke", fillRef);
       line.setAttribute("stroke-width", String(width));
-      line.setAttribute("stroke-linecap", "butt");
+      line.setAttribute("stroke-linecap", "round");
       line.setAttribute("stroke-dasharray", dashed);
 
       const head = document.createElementNS(SVG_NS, "polygon");
-      head.setAttribute(
-        "points",
-        `${tipX.toFixed(1)},${tipY.toFixed(1)} ${(neckX + px * headHalfW).toFixed(1)},${(neckY + py * headHalfW).toFixed(1)} ${(neckX - px * headHalfW).toFixed(1)},${(neckY - py * headHalfW).toFixed(1)}`
-      );
-      head.setAttribute("fill", color);
+      head.setAttribute("points", pointsStr);
+      head.setAttribute("fill", fillRef);
+      head.setAttribute("stroke", outlineColor);
+      head.setAttribute("stroke-width", outlineWidth.toFixed(1));
+      head.setAttribute("stroke-linejoin", "round");
+      head.setAttribute("paint-order", "stroke fill");
 
+      group.appendChild(halo);
       group.appendChild(line);
       group.appendChild(head);
       return group;
     }
 
-    // Single seamless polygon for solid arrows -> zero overlap seam!
-    const pts = [
-      [sx + px * halfShaft, sy + py * halfShaft],
-      [neckX + px * halfShaft, neckY + py * halfShaft],
-      [neckX + px * headHalfW, neckY + py * headHalfW],
-      [tipX, tipY],
-      [neckX - px * headHalfW, neckY - py * headHalfW],
-      [neckX - px * halfShaft, neckY - py * halfShaft],
-      [sx - px * halfShaft, sy - py * halfShaft]
-    ]
-      .map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`)
-      .join(" ");
+    // Tapered seamless path with rounded tail cap + aerodynamic swept-back arrowhead
+    const tailHalf = width * 0.42;
+    const neckHalf = width * 0.54;
+    const baseCenterX = tipX - ux * headLen;
+    const baseCenterY = tipY - uy * headLen;
+    const neckX = tipX - ux * (headLen - notchDepth);
+    const neckY = tipY - uy * (headLen - notchDepth);
 
-    const poly = document.createElementNS(SVG_NS, "polygon");
-    poly.setAttribute("points", pts);
-    poly.setAttribute("fill", color);
-    group.appendChild(poly);
+    const tLx = sx + px * tailHalf;
+    const tLy = sy + py * tailHalf;
+    const tRx = sx - px * tailHalf;
+    const tRy = sy - py * tailHalf;
+
+    const nLx = neckX + px * neckHalf;
+    const nLy = neckY + py * neckHalf;
+    const nRx = neckX - px * neckHalf;
+    const nRy = neckY - py * neckHalf;
+
+    const wLx = baseCenterX + px * headHalfW;
+    const wLy = baseCenterY + py * headHalfW;
+    const wRx = baseCenterX - px * headHalfW;
+    const wRy = baseCenterY - py * headHalfW;
+
+    const dPath = [
+      `M ${tLx.toFixed(1)},${tLy.toFixed(1)}`,
+      `L ${nLx.toFixed(1)},${nLy.toFixed(1)}`,
+      `L ${wLx.toFixed(1)},${wLy.toFixed(1)}`,
+      `L ${tipX.toFixed(1)},${tipY.toFixed(1)}`,
+      `L ${wRx.toFixed(1)},${wRy.toFixed(1)}`,
+      `L ${nRx.toFixed(1)},${nRy.toFixed(1)}`,
+      `L ${tRx.toFixed(1)},${tRy.toFixed(1)}`,
+      `A ${tailHalf.toFixed(1)},${tailHalf.toFixed(1)} 0 0,0 ${tLx.toFixed(1)},${tLy.toFixed(1)}`,
+      "Z"
+    ].join(" ");
+
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", dPath);
+    path.setAttribute("fill", fillRef);
+    path.setAttribute("stroke", outlineColor);
+    path.setAttribute("stroke-width", outlineWidth.toFixed(1));
+    path.setAttribute("stroke-linejoin", "round");
+    path.setAttribute("paint-order", "stroke fill");
+    group.appendChild(path);
+
+    if (showHighlight) {
+      const hi = document.createElementNS(SVG_NS, "line");
+      const hStartX = sx + ux * 6;
+      const hStartY = sy + uy * 6;
+      const hEndX = neckX - ux * 4;
+      const hEndY = neckY - uy * 4;
+      if (Math.hypot(hEndX - hStartX, hEndY - hStartY) > 12) {
+        hi.setAttribute("x1", hStartX.toFixed(1));
+        hi.setAttribute("y1", hStartY.toFixed(1));
+        hi.setAttribute("x2", hEndX.toFixed(1));
+        hi.setAttribute("y2", hEndY.toFixed(1));
+        hi.setAttribute("stroke", "rgba(255,255,255,0.28)");
+        hi.setAttribute("stroke-width", Math.max(1.5, width * 0.14).toFixed(1));
+        hi.setAttribute("stroke-linecap", "round");
+        group.appendChild(hi);
+      }
+    }
     return group;
   }
 

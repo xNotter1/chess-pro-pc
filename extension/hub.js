@@ -387,6 +387,7 @@ const rev = {
   retryMistakeBtn: document.getElementById("revRetryMistakeBtn"),
   resultsWrap: document.getElementById("revResultsWrap"),
   openingTag: document.getElementById("revOpeningTag"),
+  exportCardBtn: document.getElementById("revExportCardBtn"),
   accWhiteName: document.getElementById("revAccWhiteName"),
   accWhiteVal: document.getElementById("revAccWhiteVal"),
   accBlackName: document.getElementById("revAccBlackName"),
@@ -766,6 +767,7 @@ export async function runFullGameReview(chessInstance, meta = {}) {
     }
 
     renderRevGraph();
+    saveMistakesForTraining(revData, revMeta);
     rev.progressWrap.style.display = "none";
     rev.statusBox.textContent = `Analiz tamamlandı: ${verboseMoves.length} hamle • ${openingInfo.name}`;
     SoundFX.play("success");
@@ -776,6 +778,170 @@ export async function runFullGameReview(chessInstance, meta = {}) {
   } finally {
     rev.analyzeBtn.disabled = false;
   }
+}
+
+const MISTAKES_STORAGE_KEY = "cph_saved_mistakes_v1";
+
+function loadSavedMistakes() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(MISTAKES_STORAGE_KEY) || "[]");
+    return Array.isArray(arr) ? arr : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function saveMistakesForTraining(reviewItems, meta) {
+  if (!Array.isArray(reviewItems)) return;
+  const existing = loadSavedMistakes();
+  const byFen = new Map(existing.map((m) => [m.fen, m]));
+
+  for (const it of reviewItems) {
+    if (!it || !it.classification || !it.beforeFen || !it.bestUci) continue;
+    const key = it.classification.key;
+    if (key !== "blunder" && key !== "mistake") continue;
+    if (!byFen.has(it.beforeFen)) {
+      byFen.set(it.beforeFen, {
+        title: `Maç Hatası (${it.classification.symbol} ${it.move ? it.move.san : ""})`,
+        theme: "Kendi Hatan",
+        rating: key === "blunder" ? 1350 : 1650,
+        fen: it.beforeFen,
+        solution: [it.bestUci],
+        hint: `${meta.white || "Beyaz"} vs ${meta.black || "Siyah"} maçında ${it.move ? it.move.san : "hatalı hamle"} yerine ${it.bestSan || it.bestUci} oyna.`
+      });
+    }
+  }
+
+  const merged = Array.from(byFen.values()).slice(-50);
+  try {
+    localStorage.setItem(MISTAKES_STORAGE_KEY, JSON.stringify(merged));
+  } catch (_) {}
+}
+
+function exportReviewSummaryPng() {
+  if (!revData || revData.length < 2) return;
+  const canvas = document.createElement("canvas");
+  canvas.width = 840;
+  canvas.height = 460;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  ctx.fillStyle = "#181714";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.fillStyle = "#81b64c";
+  ctx.fillRect(0, 0, canvas.width, 6);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 24px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+  ctx.fillText("Chess Pro — Maç Özeti", 32, 48);
+
+  ctx.fillStyle = "#81b64c";
+  ctx.font = "bold 15px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+  ctx.fillText(rev.openingTag ? rev.openingTag.textContent : "", 32, 74);
+
+  // Accuracy boxes
+  const drawAccBox = (x, label, score) => {
+    ctx.fillStyle = "#24221f";
+    ctx.strokeStyle = "#3a3630";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(x, 96, 376, 86, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#a1a09d";
+    ctx.font = "600 15px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+    ctx.fillText(label, x + 20, 126);
+
+    ctx.fillStyle = "#86efac";
+    ctx.font = "bold 32px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+    ctx.fillText(score, x + 20, 166);
+  };
+
+  drawAccBox(32, `♔ ${revMeta.white || "Beyaz"}`, rev.accWhiteVal.textContent || "—");
+  drawAccBox(432, `♚ ${revMeta.black || "Siyah"}`, rev.accBlackVal.textContent || "—");
+
+  // Eval curve box
+  const gx = 32, gy = 202, gw = 776, gh = 110;
+  ctx.fillStyle = "#1f1d1a";
+  ctx.strokeStyle = "#322f2a";
+  ctx.beginPath();
+  ctx.roundRect(gx, gy, gw, gh, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = "rgba(129, 182, 76, 0.45)";
+  ctx.beginPath();
+  ctx.moveTo(gx, gy + gh / 2);
+  ctx.lineTo(gx + gw, gy + gh / 2);
+  ctx.stroke();
+
+  const n = revData.length - 1;
+  ctx.beginPath();
+  ctx.moveTo(gx, gy + gh);
+  for (let i = 0; i <= n; i++) {
+    const px = gx + (i / n) * gw;
+    const py = gy + gh - (evalToWhitePercent(revData[i].whiteEvalCp) / 100) * gh;
+    ctx.lineTo(px, py);
+  }
+  ctx.lineTo(gx + gw, gy + gh);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(244, 244, 245, 0.2)";
+  ctx.fill();
+
+  ctx.beginPath();
+  for (let i = 0; i <= n; i++) {
+    const px = gx + (i / n) * gw;
+    const py = gy + gh - (evalToWhitePercent(revData[i].whiteEvalCp) / 100) * gh;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+
+  // Stats pill bar
+  const counts = { brilliant: 0, great: 0, best: 0, mistake: 0, blunder: 0 };
+  for (let i = 1; i < revData.length; i++) {
+    const k = revData[i].classification && revData[i].classification.key;
+    if (k && Object.prototype.hasOwnProperty.call(counts, k)) counts[k]++;
+  }
+  const pills = [
+    { label: `!! Parlak: ${counts.brilliant}`, color: "#06b6d4" },
+    { label: `! Harika: ${counts.great}`, color: "#3b82f6" },
+    { label: `★ En İyi: ${counts.best}`, color: "#22c55e" },
+    { label: `? Hata: ${counts.mistake}`, color: "#f97316" },
+    { label: `?? Büyük Hata: ${counts.blunder}`, color: "#ef4444" }
+  ];
+  let px = 32;
+  for (const pill of pills) {
+    ctx.fillStyle = "#24221f";
+    ctx.strokeStyle = pill.color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(px, 336, 144, 46, 9);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = pill.color;
+    ctx.font = "bold 14px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+    ctx.fillText(pill.label, px + 14, 364);
+    px += 158;
+  }
+
+  ctx.fillStyle = "#71717a";
+  ctx.font = "13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+  ctx.fillText(`Toplam ${n} yarım hamle analiz edildi • Chess Pro Overlay & Hub v2.2`, 32, 428);
+
+  const link = document.createElement("a");
+  link.download = "chess-pro-mac-ozeti.png";
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+}
+
+if (rev.exportCardBtn) {
+  rev.exportCardBtn.addEventListener("click", exportReviewSummaryPng);
 }
 
 async function handleRevImportInput(rawInput) {
@@ -1414,13 +1580,27 @@ syncPuzzleScoreUi();
 function getFilteredPuzzles() {
   const f = puz.themeFilter.value;
   if (f === "ALL") return [...PUZZLES];
+  if (f === "MISTAKES") return loadSavedMistakes();
   if (f === "Açmaz") return PUZZLES.filter((x) => x.theme === "Açmaz" || x.theme === "Şiş");
   return PUZZLES.filter((x) => x.theme === f);
 }
 
 function loadPuzzleAt(idx) {
+  const filterVal = puz.themeFilter.value;
   puzFiltered = getFilteredPuzzles();
-  if (!puzFiltered.length) puzFiltered = [...PUZZLES];
+  if (!puzFiltered.length) {
+    if (filterVal === "MISTAKES") {
+      puz.title.textContent = "Henüz Kayıtlı Hata Yok";
+      puz.meta.textContent = "Önce 'Oyun İnceleme' sekmesinden bir maçı analiz et.";
+      puz.turnBadge.textContent = "Hata Bulmacaları Boş";
+      puz.statusText.textContent = "Oyun İnceleme'de yakalanan ? ve ?? hamlelerin otomatik olarak buraya eklenir.";
+      puz.overlay.innerHTML = "";
+      puz.hintBox.style.display = "none";
+      renderBoard(puz.board, new Chess().fen(), { flipped: false });
+      return;
+    }
+    puzFiltered = [...PUZZLES];
+  }
   puzCurrentIdx = (idx + puzFiltered.length) % puzFiltered.length;
   const item = puzFiltered[puzCurrentIdx];
 

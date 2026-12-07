@@ -171,13 +171,17 @@
   <div class="header">
     <div class="brand">
       <div class="brand-icon">♞</div>
-      <span>Chess Pro <small style="font-weight:600;font-size:11px;color:#81b64c;">v2.1</small></span>
+      <span>Chess Pro <small style="font-weight:600;font-size:11px;color:#81b64c;">v2.2</small></span>
     </div>
     <label class="switch" title="Canlı Asistanı Aç/Kapat">
       <input type="checkbox" id="enabled" checked>
       <span class="slider"></span>
     </label>
   </div>
+
+  <a id="updateBanner" href="https://github.com/xNotter1/chess-pro-pc/releases/latest" target="_blank" rel="noopener" style="display:none;margin-bottom:10px;padding:8px 10px;border-radius:8px;background:rgba(34,197,94,0.16);border:1px solid #22c55e;color:#86efac;font-size:12px;font-weight:700;text-decoration:none;text-align:center;">
+    Yeni sürüm mevcut! İndirmek için tıkla
+  </a>
 
   <div class="section-title">Tahta Üstü Oklar</div>
   <div class="card">
@@ -210,7 +214,49 @@
   <div class="section-title">Görünüm ve Motor</div>
   <div class="card">
     <div class="row">
-      <span>Avantaj Çubuğu (Eval Bar)</span>
+      <span>Ok Teması</span>
+      <select id="arrowTheme">
+        <option value="neon" selected>Neon Glow</option>
+        <option value="classic">Klasik</option>
+        <option value="minimal">Minimal</option>
+        <option value="cyber">Cyber</option>
+      </select>
+    </div>
+    <div class="row">
+      <span>Ok Kalınlığı</span>
+      <select id="arrowScale">
+        <option value="0.8">İnce</option>
+        <option value="1" selected>Normal</option>
+        <option value="1.25">Kalın</option>
+      </select>
+    </div>
+    <div class="row">
+      <span>Ok Saydamlığı</span>
+      <select id="arrowOpacity">
+        <option value="0.6">%60</option>
+        <option value="0.78">%78</option>
+        <option value="0.92" selected>%92</option>
+        <option value="1">%100</option>
+      </select>
+    </div>
+    <div class="row">
+      <span>Sadece En İyi Ok (Alt+B)</span>
+      <label class="switch"><input type="checkbox" id="focusBestOnly"><span class="slider"></span></label>
+    </div>
+    <div class="row">
+      <span>Açılış &amp; PV Şeridi (Alt+H)</span>
+      <label class="switch"><input type="checkbox" id="showHud" checked><span class="slider"></span></label>
+    </div>
+    <div class="row">
+      <span>Boşta Taş Uyarısı</span>
+      <label class="switch"><input type="checkbox" id="showHanging" checked><span class="slider"></span></label>
+    </div>
+    <div class="row">
+      <span>7-Taş Syzygy Tablosu</span>
+      <label class="switch"><input type="checkbox" id="showSyzygy" checked><span class="slider"></span></label>
+    </div>
+    <div class="row">
+      <span>Avantaj Çubuğu (Alt+E)</span>
       <label class="switch"><input type="checkbox" id="showEvalBar" checked><span class="slider"></span></label>
     </div>
     <div class="row">
@@ -248,9 +294,10 @@
   </div>
 
   <div class="footer-hint">
-    Gizle/Göster: <kbd>Alt</kbd> + <kbd>A</kbd> &bull; Yenile: <kbd>Alt</kbd> + <kbd>R</kbd>
+    <kbd>Alt+A</kbd> Aç/Kapat &bull; <kbd>Alt+B</kbd> Tek Ok &bull; <kbd>Alt+E</kbd> Bar &bull; <kbd>Alt+H</kbd> Şerit &bull; <kbd>Alt+R</kbd> Yenile
   </div>
 
+  <script src="shared/chessLogic.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

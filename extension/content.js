@@ -14,7 +14,9 @@
     buildFenFromPieces,
     isKingInCheck,
     squareNameToSvgCenter,
-    parseUciMove
+    parseUciMove,
+    findHangingPieces,
+    detectOpeningFromFen
   } = globalThis.ChessBoardArrowsLogic;
 
   const { createSeamlessArrow } = globalThis.ChessBoardUi;
@@ -23,8 +25,57 @@
   const SVG_NS = "http://www.w3.org/2000/svg";
   const OVERLAY_ID = "cba-arrow-overlay";
   const EVAL_BAR_ID = "cba-eval-bar";
+  const HUD_ID = "cba-hud-strip";
+  const ANIM_STYLE_ID = "cba-anim-style";
   const REVIEW_FAB_ID = "cba-review-fab";
   const START_BOARD_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+
+  const ARROW_THEMES = {
+    neon: {
+      style: "neon",
+      widthMul: 1.0,
+      filter: "url(#cba-arrow-glow)",
+      brilliant: { color: "#0891b2", colorEnd: "#67e8f9" },
+      best: { color: "#16a34a", colorEnd: "#4ade80" },
+      medium: { color: "#d97706", colorEnd: "#fbbf24" },
+      bad: { color: "#dc2626", colorEnd: "#f87171" },
+      threat: { color: "#9333ea", colorEnd: "#d8b4fe" },
+      reply: { color: "#cbd5e1", colorEnd: "#ffffff" }
+    },
+    classic: {
+      style: "classic",
+      widthMul: 1.0,
+      filter: "url(#cba-arrow-shadow)",
+      brilliant: { color: "#0891b2", colorEnd: "#22d3ee" },
+      best: { color: "#15803d", colorEnd: "#22c55e" },
+      medium: { color: "#ca8a04", colorEnd: "#eab308" },
+      bad: { color: "#b91c1c", colorEnd: "#ef4444" },
+      threat: { color: "#7e22ce", colorEnd: "#c084fc" },
+      reply: { color: "#e2e8f0", colorEnd: "#f8fafc" }
+    },
+    minimal: {
+      style: "minimal",
+      widthMul: 0.78,
+      filter: "url(#cba-arrow-shadow)",
+      brilliant: { color: "#06b6d4", colorEnd: "#67e8f9" },
+      best: { color: "#10b981", colorEnd: "#6ee7b7" },
+      medium: { color: "#f59e0b", colorEnd: "#fcd34d" },
+      bad: { color: "#ef4444", colorEnd: "#fca5a5" },
+      threat: { color: "#a855f7", colorEnd: "#d8b4fe" },
+      reply: { color: "#cbd5e1", colorEnd: "#f8fafc" }
+    },
+    cyber: {
+      style: "cyber",
+      widthMul: 1.04,
+      filter: "url(#cba-arrow-glow)",
+      brilliant: { color: "#00c4a7", colorEnd: "#72efdd" },
+      best: { color: "#0096c7", colorEnd: "#4cc9f0" },
+      medium: { color: "#eab308", colorEnd: "#fde047" },
+      bad: { color: "#e11d74", colorEnd: "#fb7185" },
+      threat: { color: "#7c3aed", colorEnd: "#c084fc" },
+      reply: { color: "#e2e8f0", colorEnd: "#ffffff" }
+    }
+  };
 
   const DEFAULT_SETTINGS = {
     enabled: true,
@@ -37,7 +88,14 @@
     showEvalBar: true,
     adFree: true,
     movetimeMs: 450,
-    eloLimit: 0
+    eloLimit: 0,
+    arrowTheme: "neon",
+    arrowScale: 1.0,
+    arrowOpacity: 0.92,
+    focusBestOnly: false,
+    showHud: true,
+    showHanging: true,
+    showSyzygy: true
   };
 
   let settings = { ...DEFAULT_SETTINGS };
@@ -59,6 +117,9 @@
   let checkScheduledAt = 0;
   let requestCounter = 0;
   let lastObservedFlipped = null;
+  let lastRenderedFen = "";
+  let currentOpeningName = "";
+  const syzygyCache = new Map();
   let lastDebugInfo = {
     status: "init",
     turn: null,
@@ -67,7 +128,7 @@
     arrows: 0,
     fen: "",
     lastError: "",
-    version: "2.1.0"
+    version: "2.2.0"
   };
 
   function setDebugStatus(status, extra = {}) {
@@ -83,6 +144,8 @@
     bad: null,
     reply: null,
     threat: null,
+    pvMoves: [],
+    mateIn: null,
     isMate: false,
     whiteEvalCp: 0
   };
@@ -131,6 +194,7 @@
       } else {
         if (activeBoard) {
           updateEvalBar(lastKnownWhiteEvalCp, isBoardFlipped(activeBoard));
+          updateHudStrip(lastRenderedMoves, lastRenderedFen);
         }
         redrawCurrentArrows();
         scheduleCheck(true);
@@ -150,6 +214,7 @@
       } else {
         if (activeBoard) {
           updateEvalBar(lastKnownWhiteEvalCp, isBoardFlipped(activeBoard));
+          updateHudStrip(lastRenderedMoves, lastRenderedFen);
         }
         redrawCurrentArrows();
         scheduleCheck(true);
@@ -697,11 +762,54 @@
     drop.setAttribute("flood-opacity", "0.52");
     filter.appendChild(drop);
     defs.appendChild(filter);
+
+    const glow = document.createElementNS(SVG_NS, "filter");
+    glow.id = "cba-arrow-glow";
+    glow.setAttribute("x", "-25%");
+    glow.setAttribute("y", "-25%");
+    glow.setAttribute("width", "150%");
+    glow.setAttribute("height", "150%");
+
+    const glowShadow = document.createElementNS(SVG_NS, "feDropShadow");
+    glowShadow.setAttribute("dx", "0");
+    glowShadow.setAttribute("dy", "3");
+    glowShadow.setAttribute("stdDeviation", "3.2");
+    glowShadow.setAttribute("flood-color", "#000000");
+    glowShadow.setAttribute("flood-opacity", "0.62");
+    glow.appendChild(glowShadow);
+    defs.appendChild(glow);
+
     svg.appendChild(defs);
 
+    ensureAnimStyles();
     host.appendChild(svg);
     if (IS_LICHESS) positionOverlayToBoard(svg, board);
     return svg;
+  }
+
+  function ensureAnimStyles() {
+    if (document.getElementById(ANIM_STYLE_ID)) return;
+    const style = document.createElement("style");
+    style.id = ANIM_STYLE_ID;
+    style.textContent = `
+      @keyframes cba-arrow-in {
+        from { opacity: 0; }
+        to { opacity: 1; }
+      }
+      @keyframes cba-pulse-ring {
+        0%, 100% { transform: scale(1); opacity: 0.92; }
+        50% { transform: scale(1.06); opacity: 0.65; }
+      }
+      .cba-arrow-enter {
+        animation: cba-arrow-in 140ms ease-out;
+      }
+      .cba-hanging-ring {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: cba-pulse-ring 1.6s ease-in-out infinite;
+      }
+    `;
+    (document.head || document.documentElement).appendChild(style);
   }
 
   function ensureEvalBar() {
@@ -883,6 +991,177 @@
     if (shouldHideBar && bar && barVisible) {
       bar.style.display = "none";
     }
+    if (hideEvalBar || !settings.enabled || !settings.showHud) {
+      const hud = document.getElementById(HUD_ID);
+      if (hud) hud.style.display = "none";
+    }
+  }
+
+  function formatHudEval(whiteEvalCp, mateIn) {
+    if (mateIn !== null && mateIn !== undefined && mateIn !== 0) {
+      return mateIn > 0 ? `+M${mateIn}` : `-M${Math.abs(mateIn)}`;
+    }
+    const pawns = (Number(whiteEvalCp) || 0) / 100;
+    return `${pawns >= 0 ? "+" : ""}${pawns.toFixed(1)}`;
+  }
+
+  function ensureHudStrip() {
+    let hud = document.getElementById(HUD_ID);
+    if (hud) return hud;
+
+    hud = document.createElement("div");
+    hud.id = HUD_ID;
+    hud.style.cssText = `
+      position: fixed;
+      z-index: 2147483646;
+      pointer-events: none;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 10px;
+      border-radius: 9px;
+      background: rgba(24, 23, 20, 0.90);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 11.5px;
+      color: #f4f4f5;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      box-sizing: border-box;
+    `;
+    hud.innerHTML = `
+      <span id="cbaHudEval" style="font-weight:800;padding:1px 6px;border-radius:5px;background:#2b2925;color:#86efac;">0.0</span>
+      <span id="cbaHudOpening" style="font-weight:700;color:#e4e4e7;overflow:hidden;text-overflow:ellipsis;max-width:45%;"></span>
+      <span id="cbaHudPv" style="color:#a1a09d;font-family:ui-monospace,Consolas,monospace;font-size:11px;overflow:hidden;text-overflow:ellipsis;flex:1;"></span>
+      <span id="cbaHudTb" style="display:none;font-weight:800;color:#38bdf8;"></span>
+    `;
+    document.body.appendChild(hud);
+    return hud;
+  }
+
+  function positionHudToBoard(hud, board) {
+    if (!hud || !board) return;
+    const rect = board.getBoundingClientRect();
+    if (rect.width < 120 || rect.height < 120) {
+      hud.style.display = "none";
+      return;
+    }
+    hud.style.left = `${Math.max(4, Math.round(rect.left))}px`;
+    hud.style.width = `${Math.round(rect.width)}px`;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    if (spaceBelow >= 34) {
+      hud.style.top = `${Math.round(rect.bottom + 5)}px`;
+    } else {
+      hud.style.top = `${Math.max(4, Math.round(rect.top - 31))}px`;
+    }
+  }
+
+  function countPiecesInFen(fen) {
+    if (typeof fen !== "string") return 32;
+    const placement = fen.split(" ")[0] || "";
+    let count = 0;
+    for (const ch of placement) {
+      if (/[pnbrqkPNBRQK]/.test(ch)) count++;
+    }
+    return count;
+  }
+
+  function formatSyzygyText(data) {
+    if (!data || !data.category) return "";
+    const catMap = {
+      win: "TB: Kazanç",
+      cursed_win: "TB: Zayıf Kazanç",
+      draw: "TB: Berabere",
+      blessed_loss: "TB: Kurtarılabilir",
+      loss: "TB: Kayıp"
+    };
+    const label = catMap[data.category] || `TB: ${data.category}`;
+    const bestTb = Array.isArray(data.moves) && data.moves[0] ? ` (${data.moves[0].uci})` : "";
+    const dtm = Number.isFinite(data.dtm) ? ` • M${Math.abs(data.dtm)}` : "";
+    return `${label}${dtm}${bestTb}`;
+  }
+
+  function maybeFetchSyzygy(fen) {
+    if (!settings.showSyzygy || !fen || countPiecesInFen(fen) > 7) return;
+    if (syzygyCache.has(fen)) return;
+    syzygyCache.set(fen, { loading: true });
+    const url = `https://tablebase.lichess.ovh/standard?fen=${encodeURIComponent(fen)}`;
+    fetch(url, { headers: { Accept: "application/json" } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && data.category) {
+          syzygyCache.set(fen, data);
+          if (lastRenderedFen === fen && settings.enabled && settings.showHud) {
+            updateHudStrip(lastRenderedMoves, fen);
+          }
+        }
+      })
+      .catch(() => {});
+  }
+
+  function updateHudStrip(moves, fen) {
+    const existing = document.getElementById(HUD_ID);
+    if (!activeBoard || !settings.enabled || !settings.showHud) {
+      if (existing) existing.style.display = "none";
+      return;
+    }
+
+    const hud = ensureHudStrip();
+    hud.style.display = "flex";
+    positionHudToBoard(hud, activeBoard);
+
+    const evalEl = hud.querySelector("#cbaHudEval");
+    const opEl = hud.querySelector("#cbaHudOpening");
+    const pvEl = hud.querySelector("#cbaHudPv");
+    const tbEl = hud.querySelector("#cbaHudTb");
+
+    const evalCp = moves && Number.isFinite(moves.whiteEvalCp) ? moves.whiteEvalCp : lastKnownWhiteEvalCp;
+    const mateIn = moves ? moves.mateIn : null;
+    if (evalEl) {
+      evalEl.textContent = formatHudEval(evalCp, mateIn);
+      evalEl.style.color = evalCp > 60 ? "#86efac" : (evalCp < -60 ? "#fca5a5" : "#e4e4e7");
+    }
+
+    if (fen && typeof detectOpeningFromFen === "function") {
+      const found = detectOpeningFromFen(fen);
+      if (found) currentOpeningName = found;
+    }
+    if (opEl) {
+      opEl.textContent = currentOpeningName || "";
+      opEl.style.display = currentOpeningName ? "inline" : "none";
+    }
+
+    if (pvEl) {
+      const pvArr = moves && Array.isArray(moves.pvMoves) ? moves.pvMoves.slice(0, 5) : [];
+      if (pvArr.length > 0) {
+        pvEl.textContent = `PV: ${pvArr.map((u) => `${u.slice(0, 2)}→${u.slice(2, 4)}`).join("  ")}`;
+      } else if (moves && (moves.brilliant || moves.best)) {
+        const b = moves.brilliant || moves.best;
+        pvEl.textContent = `En iyi: ${b.slice(0, 2)}→${b.slice(2, 4)}`;
+      } else {
+        pvEl.textContent = "Hazır";
+      }
+    }
+
+    if (tbEl) {
+      const piecesCount = fen ? countPiecesInFen(fen) : 32;
+      if (settings.showSyzygy && fen && piecesCount <= 7) {
+        const cached = syzygyCache.get(fen);
+        if (cached && cached.category) {
+          tbEl.textContent = formatSyzygyText(cached);
+          tbEl.style.display = "inline";
+        } else {
+          tbEl.style.display = "none";
+          maybeFetchSyzygy(fen);
+        }
+      } else {
+        tbEl.style.display = "none";
+      }
+    }
   }
 
   function createSquareBadge(sqName, isFlipped, bgColor, label) {
@@ -936,7 +1215,48 @@
     return ring;
   }
 
-  function renderArrows(moves, isFlipped) {
+  function createHangingMarker(sqName, isFlipped, reason) {
+    const center = squareNameToSvgCenter(sqName, isFlipped);
+    if (!center) return null;
+
+    const color = reason === "undefended" ? "#ef4444" : "#f59e0b";
+    const group = document.createElementNS(SVG_NS, "g");
+    group.setAttribute("class", "cba-arrow-group cba-hanging-ring");
+
+    const ring = document.createElementNS(SVG_NS, "circle");
+    ring.setAttribute("cx", String(center.x));
+    ring.setAttribute("cy", String(center.y));
+    ring.setAttribute("r", "42");
+    ring.setAttribute("fill", "none");
+    ring.setAttribute("stroke", color);
+    ring.setAttribute("stroke-width", "4");
+    ring.setAttribute("stroke-dasharray", "8 6");
+
+    const dot = document.createElementNS(SVG_NS, "circle");
+    dot.setAttribute("cx", String(center.x - 32));
+    dot.setAttribute("cy", String(center.y - 32));
+    dot.setAttribute("r", "11");
+    dot.setAttribute("fill", color);
+    dot.setAttribute("stroke", "#181714");
+    dot.setAttribute("stroke-width", "2");
+
+    const bang = document.createElementNS(SVG_NS, "text");
+    bang.setAttribute("x", String(center.x - 32));
+    bang.setAttribute("y", String(center.y - 28));
+    bang.setAttribute("text-anchor", "middle");
+    bang.setAttribute("fill", "#ffffff");
+    bang.setAttribute("font-size", "13");
+    bang.setAttribute("font-weight", "900");
+    bang.setAttribute("font-family", "system-ui, sans-serif");
+    bang.textContent = "!";
+
+    group.appendChild(ring);
+    group.appendChild(dot);
+    group.appendChild(bang);
+    return group;
+  }
+
+  function renderArrows(moves, isFlipped, fen = null) {
     if (!activeBoard) return;
     const svg = ensureSvgOverlay(activeBoard);
     if (!svg) return;
@@ -947,52 +1267,67 @@
 
     lastRenderedMoves = moves;
     lastRenderedFlipped = isFlipped;
+    if (fen) lastRenderedFen = fen;
+    const effectiveFen = fen || lastRenderedFen;
+
+    const theme = ARROW_THEMES[settings.arrowTheme] || ARROW_THEMES.neon;
+    const scale = Math.max(0.65, Math.min(1.4, Number(settings.arrowScale) || 1.0)) * theme.widthMul;
+    const baseOpacity = Math.max(0.35, Math.min(1.0, Number(settings.arrowOpacity) || 0.92));
+    const focusOnly = Boolean(settings.focusBestOnly);
 
     const layers = [
       {
-        show: settings.showThreat,
+        show: !focusOnly && settings.showThreat,
         uci: moves.threat,
-        color: "#c084fc",
-        opacity: 0.85,
-        width: 13,
-        dash: "16 10"
+        color: theme.threat.color,
+        colorEnd: theme.threat.colorEnd,
+        opacity: Math.max(0.45, baseOpacity - 0.1),
+        width: Math.round(13 * scale),
+        dash: "16 11"
       },
       {
-        show: settings.showReply,
+        show: !focusOnly && settings.showReply,
         uci: moves.reply,
-        color: "#f8fafc",
-        opacity: 0.68,
-        width: 10,
+        color: theme.reply.color,
+        colorEnd: theme.reply.colorEnd,
+        opacity: Math.max(0.4, baseOpacity - 0.22),
+        width: Math.round(10 * scale),
         dash: "12 10"
       },
       {
-        show: settings.showBad,
+        show: !focusOnly && settings.showBad,
         uci: moves.bad,
-        color: "#ef4444",
-        opacity: 0.82,
-        width: 14
+        color: theme.bad.color,
+        colorEnd: theme.bad.colorEnd,
+        opacity: Math.max(0.5, baseOpacity - 0.12),
+        width: Math.round(14 * scale)
       },
       {
-        show: settings.showMedium,
+        show: !focusOnly && settings.showMedium,
         uci: moves.medium,
-        color: "#f59e0b",
-        opacity: 0.88,
-        width: 16
+        color: theme.medium.color,
+        colorEnd: theme.medium.colorEnd,
+        opacity: Math.max(0.55, baseOpacity - 0.06),
+        width: Math.round(16 * scale)
       },
       {
         show: settings.showBest,
         uci: moves.best,
-        color: "#22c55e",
-        opacity: 0.94,
-        width: 19
+        color: theme.best.color,
+        colorEnd: theme.best.colorEnd,
+        opacity: baseOpacity,
+        width: Math.round(19 * scale),
+        originDot: true
       },
       {
         show: settings.showBrilliant,
         uci: moves.brilliant,
-        color: "#06b6d4",
-        opacity: 0.96,
-        width: 20,
-        badge: "!!"
+        color: theme.brilliant.color,
+        colorEnd: theme.brilliant.colorEnd,
+        opacity: Math.min(1.0, baseOpacity + 0.04),
+        width: Math.round(20 * scale),
+        badge: "!!",
+        originDot: true
       }
     ];
 
@@ -1007,26 +1342,41 @@
         isFlipped,
         {
           color: layer.color,
+          colorEnd: layer.colorEnd,
+          style: theme.style,
           opacity: layer.opacity,
           width: layer.width,
           dash: layer.dash || null,
-          filter: "url(#cba-arrow-shadow)"
+          showOriginDot: Boolean(layer.originDot),
+          filter: theme.filter
         }
       );
-      if (el) svg.appendChild(el);
+      if (el) {
+        el.classList.add("cba-arrow-enter");
+        svg.appendChild(el);
+      }
       if (layer.badge) {
-        const badge = createSquareBadge(parsed.to, isFlipped, layer.color, layer.badge);
+        const badge = createSquareBadge(parsed.to, isFlipped, layer.colorEnd || layer.color, layer.badge);
         if (badge) svg.appendChild(badge);
       }
     }
 
+    if (settings.showHanging && !focusOnly && effectiveFen && typeof findHangingPieces === "function") {
+      const hanging = findHangingPieces(effectiveFen).filter((h) => h.value >= 3).slice(0, 3);
+      for (const h of hanging) {
+        const marker = createHangingMarker(h.square, isFlipped, h.reason);
+        if (marker) svg.appendChild(marker);
+      }
+    }
+
     updateEvalBar(moves.whiteEvalCp, isFlipped);
+    updateHudStrip(moves, effectiveFen);
 
     if (moves.isMate) {
       const topUci = (settings.showBrilliant && moves.brilliant) || (settings.showBest && moves.best);
       const parsedTop = topUci ? parseUciMove(topUci) : null;
       if (parsedTop) {
-        const ringColor = (settings.showBrilliant && moves.brilliant) ? "#06b6d4" : "#22c55e";
+        const ringColor = (settings.showBrilliant && moves.brilliant) ? theme.brilliant.colorEnd : theme.best.colorEnd;
         const ring = createMateRing(parsedTop.to, isFlipped, ringColor);
         if (ring) svg.appendChild(ring);
       }
@@ -1045,7 +1395,7 @@
       lastRenderedMoves.bad ||
       lastRenderedMoves.threat
     ) {
-      renderArrows(lastRenderedMoves, lastRenderedFlipped);
+      renderArrows(lastRenderedMoves, lastRenderedFlipped, lastRenderedFen);
     }
   }
 
@@ -1134,7 +1484,7 @@
 
     if (
       (boardPlacement === START_BOARD_FEN && turn === "w") ||
-      (lastPieceCount > 0 && pieces.length > lastPieceCount)
+      lastPieceCount > 0 && pieces.length > lastPieceCount
     ) {
       positionCounts = new Map();
       lastRecordedPosKey = "";
@@ -1142,6 +1492,8 @@
       lastEpSquare = "-";
       castlingState = { K: true, Q: true, k: true, q: true };
       lastKnownWhiteEvalCp = 0;
+      currentOpeningName = "";
+      lastRenderedFen = "";
       updateEvalBar(0, isFlipped);
     }
     lastPieceCount = pieces.length;
@@ -1154,10 +1506,17 @@
       lastRecordedPosKey = posKey;
     }
 
+    if (typeof detectOpeningFromFen === "function") {
+      const op = detectOpeningFromFen(tempFen);
+      if (op) currentOpeningName = op;
+    }
+    lastRenderedFen = tempFen;
+
     if (turn !== myColor && !shouldAnalyzeBothSides()) {
-      // Clear move arrows on opponent's turn, but keep Eval Bar visible!
+      // Clear move arrows on opponent's turn, but keep Eval Bar & HUD visible!
       setDebugStatus("wait-turn", { turn, myColor, pieces: pieces.length, arrows: 0, fen: tempFen });
       clearArrows(false);
+      updateHudStrip(lastRenderedMoves, tempFen);
       return;
     }
 
@@ -1178,7 +1537,7 @@
         return;
       }
       if (hasEnabledMoves(lastRenderedMoves)) {
-        renderArrows(lastRenderedMoves, isFlipped);
+        renderArrows(lastRenderedMoves, isFlipped, fen);
         const svg = getOverlaySvg(board);
         setDebugStatus("ok", {
           turn,
@@ -1289,10 +1648,13 @@
               bad: response.bad,
               reply: response.reply,
               threat: response.threat,
+              pvMoves: Array.isArray(response.pvMoves) ? response.pvMoves : [],
+              mateIn: response.mateIn !== undefined ? response.mateIn : null,
               isMate: Boolean(response.isMate),
               whiteEvalCp: Number(response.whiteEvalCp) || 0
             },
-            isFlipped
+            isFlipped,
+            fen
           );
           const svg = getOverlaySvg(activeBoard);
           setDebugStatus("ok", {
@@ -1363,6 +1725,8 @@
     prevPiecesSnapshot = null;
     lastEpSquare = "-";
     castlingState = null;
+    currentOpeningName = "";
+    lastRenderedFen = "";
 
     boardObserver = new MutationObserver((mutations) => {
       const hasRelevant = mutations.some(
@@ -1407,6 +1771,10 @@
         if (svg && svg.style.display !== "none") {
           positionOverlayToBoard(svg, board);
         }
+        const hud = document.getElementById(HUD_ID);
+        if (hud && hud.style.display !== "none") {
+          positionHudToBoard(hud, board);
+        }
         if (!lastRenderedStateKey && settings.enabled) {
           scheduleCheck(false);
         }
@@ -1449,6 +1817,10 @@
         if (svg && svg.style.display !== "none") {
           positionOverlayToBoard(svg, activeBoard);
         }
+        const hud = document.getElementById(HUD_ID);
+        if (hud && hud.style.display !== "none") {
+          positionHudToBoard(hud, activeBoard);
+        }
       }
     }, 450);
 
@@ -1460,6 +1832,10 @@
         const svg = getOverlaySvg(activeBoard);
         if (svg && svg.style.display !== "none") {
           positionOverlayToBoard(svg, activeBoard);
+        }
+        const hud = document.getElementById(HUD_ID);
+        if (hud && hud.style.display !== "none") {
+          positionHudToBoard(hud, activeBoard);
         }
       }
     };
@@ -1506,6 +1882,27 @@
         if (activeBoard && settings.enabled) {
           evaluateBoard(true, true);
         }
+      } else if (e.altKey && (e.key === "e" || e.key === "E")) {
+        e.preventDefault();
+        settings.showEvalBar = !settings.showEvalBar;
+        if (chrome.storage && chrome.storage.local) {
+          chrome.storage.local.set({ showEvalBar: settings.showEvalBar });
+        }
+        if (activeBoard) updateEvalBar(lastKnownWhiteEvalCp, isBoardFlipped(activeBoard));
+      } else if (e.altKey && (e.key === "h" || e.key === "H")) {
+        e.preventDefault();
+        settings.showHud = !settings.showHud;
+        if (chrome.storage && chrome.storage.local) {
+          chrome.storage.local.set({ showHud: settings.showHud });
+        }
+        updateHudStrip(lastRenderedMoves, lastRenderedFen);
+      } else if (e.altKey && (e.key === "b" || e.key === "B")) {
+        e.preventDefault();
+        settings.focusBestOnly = !settings.focusBestOnly;
+        if (chrome.storage && chrome.storage.local) {
+          chrome.storage.local.set({ focusBestOnly: settings.focusBestOnly });
+        }
+        redrawCurrentArrows();
       }
     });
   }

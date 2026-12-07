@@ -214,6 +214,10 @@
         medium: selection.medium ? selection.medium.uci : null,
         bad: selection.bad ? selection.bad.uci : null,
         reply: topMove && topMove.replyUci ? topMove.replyUci : null,
+        pvMoves: topMove && Array.isArray(topMove.pvMoves)
+          ? topMove.pvMoves
+          : (fallbackBestUci ? [fallbackBestUci] : []),
+        mateIn: topMove && topMove.mateIn !== undefined ? topMove.mateIn : null,
         threat: null,
         isMate,
         whiteEvalCp

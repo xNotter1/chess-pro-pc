@@ -1,6 +1,6 @@
 {
   "name": "chess-board-arrows",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Real-time Best/Medium/Bad move arrow overlay for Lichess.org and chess.com using Stockfish",
   "scripts": {
     "build": "node scripts/copy-engine.js",

@@ -1,6 +1,8 @@
 (function () {
   "use strict";
 
+  const { compareSemver } = globalThis.ChessBoardArrowsLogic || {};
+
   const DEFAULT_SETTINGS = {
     enabled: true,
     showBrilliant: true,
@@ -12,7 +14,14 @@
     showEvalBar: true,
     adFree: true,
     movetimeMs: 450,
-    eloLimit: 0
+    eloLimit: 0,
+    arrowTheme: "neon",
+    arrowScale: 1.0,
+    arrowOpacity: 0.92,
+    focusBestOnly: false,
+    showHud: true,
+    showHanging: true,
+    showSyzygy: true
   };
 
   const els = {
@@ -26,7 +35,14 @@
     showEvalBar: document.getElementById("showEvalBar"),
     adFree: document.getElementById("adFree"),
     movetimeMs: document.getElementById("movetimeMs"),
-    eloLimit: document.getElementById("eloLimit")
+    eloLimit: document.getElementById("eloLimit"),
+    arrowTheme: document.getElementById("arrowTheme"),
+    arrowScale: document.getElementById("arrowScale"),
+    arrowOpacity: document.getElementById("arrowOpacity"),
+    focusBestOnly: document.getElementById("focusBestOnly"),
+    showHud: document.getElementById("showHud"),
+    showHanging: document.getElementById("showHanging"),
+    showSyzygy: document.getElementById("showSyzygy")
   };
 
   chrome.storage.local.get(DEFAULT_SETTINGS, (stored) => {
@@ -41,6 +57,13 @@
     els.adFree.checked = Boolean(stored.adFree);
     els.movetimeMs.value = String(stored.movetimeMs || 450);
     els.eloLimit.value = String(stored.eloLimit || 0);
+    if (els.arrowTheme) els.arrowTheme.value = String(stored.arrowTheme || "neon");
+    if (els.arrowScale) els.arrowScale.value = String(stored.arrowScale || 1);
+    if (els.arrowOpacity) els.arrowOpacity.value = String(stored.arrowOpacity || 0.92);
+    if (els.focusBestOnly) els.focusBestOnly.checked = Boolean(stored.focusBestOnly);
+    if (els.showHud) els.showHud.checked = Boolean(stored.showHud);
+    if (els.showHanging) els.showHanging.checked = Boolean(stored.showHanging);
+    if (els.showSyzygy) els.showSyzygy.checked = Boolean(stored.showSyzygy);
   });
 
   function save() {
@@ -55,9 +78,61 @@
       showEvalBar: els.showEvalBar.checked,
       adFree: els.adFree.checked,
       movetimeMs: Number(els.movetimeMs.value),
-      eloLimit: Number(els.eloLimit.value)
+      eloLimit: Number(els.eloLimit.value),
+      arrowTheme: els.arrowTheme ? els.arrowTheme.value : "neon",
+      arrowScale: els.arrowScale ? Number(els.arrowScale.value) : 1.0,
+      arrowOpacity: els.arrowOpacity ? Number(els.arrowOpacity.value) : 0.92,
+      focusBestOnly: els.focusBestOnly ? els.focusBestOnly.checked : false,
+      showHud: els.showHud ? els.showHud.checked : true,
+      showHanging: els.showHanging ? els.showHanging.checked : true,
+      showSyzygy: els.showSyzygy ? els.showSyzygy.checked : true
     });
   }
+
+  function showUpdateBanner(latestTag, releaseUrl) {
+    const banner = document.getElementById("updateBanner");
+    if (!banner) return;
+    banner.textContent = `Yeni sürüm (${latestTag}) çıktı! İndirmek için tıkla →`;
+    if (releaseUrl) banner.href = releaseUrl;
+    banner.style.display = "block";
+  }
+
+  function checkForUpdates() {
+    if (typeof compareSemver !== "function" || !chrome.runtime.getManifest) return;
+    const currentVersion = chrome.runtime.getManifest().version || "2.2.0";
+    const sixHoursMs = 6 * 60 * 60 * 1000;
+
+    chrome.storage.local.get(["updateCheckCache"], (stored) => {
+      const cache = stored && stored.updateCheckCache;
+      if (cache && Date.now() - cache.checkedAt < sixHoursMs && cache.tagName) {
+        if (compareSemver(currentVersion, cache.tagName) > 0) {
+          showUpdateBanner(cache.tagName, cache.htmlUrl);
+        }
+        return;
+      }
+
+      fetch("https://api.github.com/repos/xNotter1/chess-pro-pc/releases/latest", {
+        headers: { Accept: "application/vnd.github+json" }
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!data || !data.tag_name) return;
+          chrome.storage.local.set({
+            updateCheckCache: {
+              checkedAt: Date.now(),
+              tagName: data.tag_name,
+              htmlUrl: data.html_url || "https://github.com/xNotter1/chess-pro-pc/releases/latest"
+            }
+          });
+          if (compareSemver(currentVersion, data.tag_name) > 0) {
+            showUpdateBanner(data.tag_name, data.html_url);
+          }
+        })
+        .catch(() => {});
+    });
+  }
+
+  checkForUpdates();
 
   for (const el of Object.values(els)) {
     if (el) el.addEventListener("change", save);
