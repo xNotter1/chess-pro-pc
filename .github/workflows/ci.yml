@@ -23,16 +23,10 @@ jobs:
       - name: Unpack initial source archive if present
         id: unpack
         run: |
-          ZIP_FILE=""
-          RELEASE_TAG=""
-          if [ -f chess-pro-pc-v2.2.0.zip ]; then
-            ZIP_FILE="chess-pro-pc-v2.2.0.zip"
-            RELEASE_TAG="v2.2.0"
-          elif [ -f chess-pro-pc-v2.1.0.zip ]; then
-            ZIP_FILE="chess-pro-pc-v2.1.0.zip"
-            RELEASE_TAG="v2.1.0"
-          fi
+          ZIP_FILE=$(ls chess-pro-pc-v*.zip 2>/dev/null | head -n 1 || true)
           if [ -n "$ZIP_FILE" ]; then
+            RELEASE_TAG="${ZIP_FILE#chess-pro-pc-}"
+            RELEASE_TAG="${RELEASE_TAG%.zip}"
             cp "$ZIP_FILE" "/tmp/$ZIP_FILE"
             unzip -o "$ZIP_FILE"
             git rm "$ZIP_FILE"
