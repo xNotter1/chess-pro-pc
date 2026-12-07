@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Chess Pro Overlay & Hub",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "Real-time on-board move arrows, Eval Bar, Opening/PV/Syzygy HUD, and full local Game Review, Bots, Puzzles & Insights Hub for Lichess.org and Chess.com.",
   "permissions": [
     "offscreen",

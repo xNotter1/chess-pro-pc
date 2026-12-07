@@ -128,7 +128,7 @@
     arrows: 0,
     fen: "",
     lastError: "",
-    version: "2.2.0"
+    version: "2.2.1"
   };
 
   function setDebugStatus(status, extra = {}) {
@@ -920,9 +920,9 @@
       `;
       btn.addEventListener("click", () => {
         const gameInfo = extractCurrentPageGame();
-        chrome.storage.local.set({ pendingReviewGame: gameInfo }, () => {
-          window.open(chrome.runtime.getURL("hub.html?autoReview=1"), "_blank");
-        });
+        if (chrome.runtime && chrome.runtime.sendMessage) {
+          chrome.runtime.sendMessage({ type: "OPEN_HUB_REVIEW", gameInfo });
+        }
       });
       document.body.appendChild(btn);
     }

@@ -96,6 +96,19 @@ async function sendToOffscreenWithRetry(payload, maxAttempts = 6) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message && message.type === "OPEN_HUB_REVIEW") {
+    const openTab = () => {
+      chrome.tabs.create({ url: chrome.runtime.getURL("hub.html?autoReview=1") });
+    };
+    if (message.gameInfo && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set({ pendingReviewGame: message.gameInfo }, openTab);
+    } else {
+      openTab();
+    }
+    sendResponse({ ok: true });
+    return false;
+  }
+
   if (!message || message.type !== "ANALYZE_POSITION") {
     return false;
   }
